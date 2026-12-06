@@ -333,9 +333,9 @@
             <!-- Weather card -->
             <Border Classes="card">
                 <StackPanel Spacing="10">
-                    <TextBlock Text="WEATHER (EXPERIMENTAL)" Classes="section-header" />
+                    <TextBlock Text="WEATHER" Classes="section-header" />
                     <TextBlock Classes="hint" TextWrapping="Wrap"
-                               Text="Live weather intensity. Values are 0.0 (off) to 1.0 (max). Press Read to capture the current state, edit, then Apply. The game's dynamic weather may drift values back over time — press Apply again to re-force." />
+                               Text="Values are 0.0 (none) to 1.0 (max). Pick a preset or type values and press Apply; the trainer holds them until you press Natural. While weather is held the game's forecast is paused, so the clock stops too (use Time of Day to choose the hour)." />
                     <TextBlock Text="{Binding CurrentWeatherText}" Classes="dim" />
                     <Grid ColumnDefinitions="110,*,Auto" ColumnSpacing="8">
                         <TextBlock Grid.Column="0" Text="Rain" VerticalAlignment="Center" FontSize="12" />
@@ -344,19 +344,31 @@
                                 Command="{Binding ReadWeatherCommand}" IsEnabled="{Binding CanToggle}" />
                     </Grid>
                     <Grid ColumnDefinitions="110,*" ColumnSpacing="8">
-                        <TextBlock Grid.Column="0" Text="Wetness" VerticalAlignment="Center" FontSize="12" />
+                        <TextBlock Grid.Column="0" Text="Road wetness" VerticalAlignment="Center" FontSize="12" />
                         <TextBox Grid.Column="1" Text="{Binding WetnessText}" Width="60" HorizontalAlignment="Left" />
                     </Grid>
                     <Grid ColumnDefinitions="110,*" ColumnSpacing="8">
-                        <TextBlock Grid.Column="0" Text="Atmosphere" VerticalAlignment="Center" FontSize="12" />
+                        <TextBlock Grid.Column="0" Text="Clouds" VerticalAlignment="Center" FontSize="12" />
                         <TextBox Grid.Column="1" Text="{Binding AtmosphereText}" Width="60" HorizontalAlignment="Left" />
                     </Grid>
                     <Grid ColumnDefinitions="110,*" ColumnSpacing="8">
                         <TextBlock Grid.Column="0" Text="Wind" VerticalAlignment="Center" FontSize="12" />
                         <TextBox Grid.Column="1" Text="{Binding WindText}" Width="60" HorizontalAlignment="Left" />
                     </Grid>
-                    <Button Classes="primary" Content="Apply Weather" Padding="14,6" HorizontalAlignment="Left"
-                            Command="{Binding ApplyWeatherCommand}" IsEnabled="{Binding CanToggle}" />
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <TextBlock Text="Presets" VerticalAlignment="Center" FontSize="12" Width="110" />
+                        <Button Classes="ghost-sm" Content="Clear" Command="{Binding WeatherPresetCommand}" CommandParameter="0,0,0,0.1" IsEnabled="{Binding CanToggle}" />
+                        <Button Classes="ghost-sm" Content="Cloudy" Command="{Binding WeatherPresetCommand}" CommandParameter="0,0,0.6,0.3" IsEnabled="{Binding CanToggle}" />
+                        <Button Classes="ghost-sm" Content="Overcast" Command="{Binding WeatherPresetCommand}" CommandParameter="0,0.2,1,0.4" IsEnabled="{Binding CanToggle}" />
+                        <Button Classes="ghost-sm" Content="Rain" Command="{Binding WeatherPresetCommand}" CommandParameter="0.6,1,1,0.5" IsEnabled="{Binding CanToggle}" />
+                        <Button Classes="ghost-sm" Content="Downpour" Command="{Binding WeatherPresetCommand}" CommandParameter="1,1,1,1" IsEnabled="{Binding CanToggle}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Classes="primary" Content="Apply Weather" Padding="14,6"
+                                Command="{Binding ApplyWeatherCommand}" IsEnabled="{Binding CanToggle}" />
+                        <Button Classes="ghost-sm" Content="Natural (release)" Padding="10,4"
+                                Command="{Binding ReleaseWeatherCommand}" IsEnabled="{Binding CanToggle}" />
+                    </StackPanel>
                 </StackPanel>
             </Border>
 

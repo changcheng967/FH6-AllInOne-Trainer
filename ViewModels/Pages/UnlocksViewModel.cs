@@ -430,11 +430,12 @@ public partial class UnlocksViewModel : PageViewModelBase
         var s = _cheats.ReadWeather();
         if (s is null)
         {
-            CurrentWeatherText = "Not captured yet — the game must render one frame. Press Read again.";
-            SetStatus(false, "Weather entity not captured yet.");
+            CurrentWeatherText = "Weather system not available yet — drive in free roam, then press Read again.";
+            SetStatus(false, _cheats.LastError ?? "Weather system not available yet.");
             return;
         }
-        CurrentWeatherText = $"Rain {s.Rain:0.00} · Wetness {s.Wetness:0.00} · Atmosphere {s.Atmosphere:0.00} · Wind {s.Wind:0.00}";
+        CurrentWeatherText = $"Rain {s.Rain:0.00} · Wetness {s.Wetness:0.00} · Clouds {s.Atmosphere:0.00} · Wind {s.Wind:0.00} · Storm {s.Storm:0.00}"
+                             + (s.Held ? "  (held by trainer)" : "  (game forecast)");
         RainText = s.Rain.ToString("0.00", CultureInfo.InvariantCulture);
         WetnessText = s.Wetness.ToString("0.00", CultureInfo.InvariantCulture);
         AtmosphereText = s.Atmosphere.ToString("0.00", CultureInfo.InvariantCulture);
@@ -449,7 +450,27 @@ public partial class UnlocksViewModel : PageViewModelBase
         var ok = _cheats.SetWeather(
             ParseF(RainText, 0f), ParseF(WetnessText, 0f),
             ParseF(AtmosphereText, 0f), ParseF(WindText, 0f), out var err);
-        SetStatus(ok, ok ? "Weather applied." : err);
+        SetStatus(ok, ok ? "Weather held. Press Natural to give it back to the game." : err);
+        if (ok) ReadWeather();
+    }
+
+    /// <summary>Preset buttons: fill the four fields and apply. Parameter "rain,wetness,clouds,wind".</summary>
+    [RelayCommand]
+    private void WeatherPreset(string? values)
+    {
+        if (values is null) return;
+        var p = values.Split(',');
+        if (p.Length != 4) return;
+        RainText = p[0]; WetnessText = p[1]; AtmosphereText = p[2]; WindText = p[3];
+        ApplyWeather();
+    }
+
+    [RelayCommand]
+    private void ReleaseWeather()
+    {
+        if (!CanToggle) { SetStatus(false, "FH6 is not running."); return; }
+        var ok = _cheats.ReleaseWeather(out var err);
+        SetStatus(ok, ok ? "Weather back to the game's forecast." : err);
         if (ok) ReadWeather();
     }
 

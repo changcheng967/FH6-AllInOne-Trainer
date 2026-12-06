@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using FH6Mod.Cheats.RuntimeHook;
+using FH6Mod.Cheats.Weather;
 
 namespace FH6Mod.Cheats.TimeOfDay;
 
@@ -38,23 +39,16 @@ public sealed class TimeOfDayChanger : IDisposable
     // TimeOfDay object fields (v440.853; range-validated before use)
     private const int OffPrevTime = 0x60, OffTime = 0x64, OffSpeed = 0x6C, OffStopped = 0x78, OffLocked = 0x7A,
                       OffSpeedFlag = 0x7B, OffTransition = 0x7D;
-    private const int OffTimelineKeys = 0x28;   // TL+0x28: keyframe stream (0 = no script loaded)
 
     // Debug command handler: test al,al ; jne ; xor edx,edx ; mov rcx,[world-root global] ;
     // call GetWorld ; mov rcx,rax ; call GetTimeOfDay ; mov rcx,rax ; call SyncToRealTime
     private const string SigChain = "84 C0 0F 85 ? ? ? ? 33 D2 48 8B 0D ? ? ? ? E8 ? ? ? ? 48 8B C8 E8 ? ? ? ? 48 8B C8 E8 ? ? ? ?";
     private const int ChainGlobalDisp = 13, ChainCallGetWorld = 18, ChainCallGetTod = 26;
 
-    // "Weather script drives time" check: push rbx ; sub rsp,20 ; mov rbx,[WM global] ; ... ;
-    // cmp dword [rbx+modeOff],1 ; jne ; cmp qword [rbx+playerOff],0 ; je
-    private const string SigScriptMode = "40 53 48 83 EC 20 48 8B 1D ? ? ? ? 48 85 DB 74 ? 48 8B CB E8 ? ? ? ? 84 C0 75 ? 83 BB ? ? ? ? 01 75 ? 48 83 BB ? ? ? ? 00 74";
-    private const int ModeGlobalDisp = 9, ModeModeOff = 0x20, ModePlayerOff = 0x2A;
-
-    // The game's own timeline pause: cmp byte [rcx+allowOff],0 ; je ; mov rax,[rcx+playerOff] ; mov byte [rax],1 ; ret
-    private const string SigPause = "80 B9 ? ? ? ? 00 74 0A 48 8B 81 ? ? ? ? C6 00 01 C3";
-    private const int PauseAllowOff = 2, PausePlayerOff = 12;
+    private const string Owner = "TimeOfDay";
 
     private readonly RuntimeHookEngine _engine;
+    private readonly ForecastTimeline _timeline;
     private readonly object _lock = new();
     private readonly Timer _timer;
     private int _busy;
@@ -62,21 +56,18 @@ public sealed class TimeOfDayChanger : IDisposable
     private bool _resolved;
     private ulong _global;
     private int _off1, _off2, _off3;
-    private ulong _wmGlobal;
-    private int _offMode, _offPlayer, _offAllow;
 
     private bool _enabled;
     private float _heldSeconds;
-    private ulong _pausedPlayer;     // TL we paused (0 = none)
-    private byte _savedPause = 0xFF;
     private ulong _heldObject;       // T we are holding
     private byte _savedStopped = 0xFF;  // only used in the no-timeline fallback
     private bool _warned;
     private DateTime _lastLogUtc = DateTime.MinValue;
 
-    public TimeOfDayChanger(RuntimeHookEngine engine)
+    public TimeOfDayChanger(RuntimeHookEngine engine, ForecastTimeline timeline)
     {
         _engine = engine;
+        _timeline = timeline;
         _timer = new Timer(Tick, null, 150, 150);
     }
 
@@ -139,8 +130,8 @@ public sealed class TimeOfDayChanger : IDisposable
     {
         lock (_lock)
         {
-            _resolved = false; _global = _wmGlobal = 0; _off1 = _off2 = _off3 = 0;
-            _enabled = false; _pausedPlayer = _heldObject = 0; _savedPause = _savedStopped = 0xFF; _warned = false;
+            _resolved = false; _global = 0; _off1 = _off2 = _off3 = 0;
+            _enabled = false; _heldObject = 0; _savedStopped = 0xFF; _warned = false;
         }
     }
 
@@ -153,23 +144,14 @@ public sealed class TimeOfDayChanger : IDisposable
     {
         error = null;
         how = "";
-        var wm = _engine.ReadUInt64Public(_wmGlobal);
-        var player = FindTimeline(wm);
-        if (player != 0)
+        if (!_timeline.Acquire(Owner, out var timelineActive, out var pauseError))
         {
-            var allow = ReadByte(wm + (ulong)_offAllow);
-            if (allow != 1)
-            {
-                // The game itself refuses to pause here, and a paused timeline in this state gets
-                // torn down for good — never touch the pause byte.
-                error = "Time of Day can't be held right now: the game's weather schedule doesn't allow pausing in this mode. Try again in normal free roam.";
-                _engine.LogPublic($"TimeOfDay: refusing — weather manager pause-allowed byte is {allow}");
-                return false;
-            }
-            if (_pausedPlayer != player) { _pausedPlayer = player; _savedPause = ReadByte(player); }
-            if (_savedPause > 1) _savedPause = 0;
-            _engine.WriteBytesPublic(player, [1]);   // exactly what the game's own pause does
-            how = $"weather timeline 0x{player:X} paused";
+            error = pauseError is null ? null : "Time of Day can't be held right now: " + pauseError;
+            return false;
+        }
+        if (timelineActive)
+        {
+            how = $"weather timeline 0x{_timeline.PausedTimeline:X} paused";
         }
         else
         {
@@ -190,15 +172,10 @@ public sealed class TimeOfDayChanger : IDisposable
 
     private void Release()
     {
-        if (_pausedPlayer != 0)
-        {
-            var wm = _engine.ReadUInt64Public(_wmGlobal);
-            if (FindTimeline(wm) == _pausedPlayer)
-                _engine.WriteBytesPublic(_pausedPlayer, [_savedPause == 1 ? (byte)1 : (byte)0]);
-        }
+        _timeline.Release(Owner);
         if (_heldObject != 0 && _savedStopped != 0xFF && IsPtr(_heldObject))
             _engine.WriteBytesPublic(_heldObject + OffStopped, [_savedStopped == 1 ? (byte)1 : (byte)0]);
-        _pausedPlayer = 0; _savedPause = 0xFF; _heldObject = 0; _savedStopped = 0xFF;
+        _heldObject = 0; _savedStopped = 0xFF;
     }
 
     private void Tick(object? state)
@@ -211,18 +188,16 @@ public sealed class TimeOfDayChanger : IDisposable
                 if (!_enabled || !_engine.IsAttached || !_resolved) return;
                 var tod = FindObject(out _);
                 if (tod == 0) return;
-                var wm = _engine.ReadUInt64Public(_wmGlobal);
-                var player = FindTimeline(wm);
+                var player = _timeline.ActiveTimeline();
                 var paused = player == 0 || ReadByte(player) == 1;
                 var cur = ReadFloat(tod + OffTime);
-                if (paused && player == _pausedPlayer && tod == _heldObject && Math.Abs(cur - _heldSeconds) < 0.01f) return;
+                if (paused && (player == 0 || player == _timeline.PausedTimeline) && tod == _heldObject && Math.Abs(cur - _heldSeconds) < 0.01f) return;
                 // The game resumed the timeline, reloaded the world, or something else set the time.
                 if ((DateTime.UtcNow - _lastLogUtc).TotalSeconds >= 5)
                 {
-                    _engine.LogPublic($"TimeOfDay: re-applying hold (time={cur:0.0}, paused={paused}, sameTimeline={player == _pausedPlayer}, sameClock={tod == _heldObject})");
+                    _engine.LogPublic($"TimeOfDay: re-applying hold (time={cur:0.0}, paused={paused}, sameTimeline={player == _timeline.PausedTimeline}, sameClock={tod == _heldObject})");
                     _lastLogUtc = DateTime.UtcNow;
                 }
-                if (player != _pausedPlayer) { _pausedPlayer = 0; _savedPause = 0xFF; }
                 Hold(tod, out _, out _);
             }
         }
@@ -277,29 +252,11 @@ public sealed class TimeOfDayChanger : IDisposable
         if (off1 is <= 0 or > 0x4000 || off2 is <= 0 or > 0x4000 || off3 is <= 0 or > 0x4000)
         { error = "Time of Day: accessor offsets out of range — refusing."; _engine.LogPublic(error); return false; }
 
-        // --- the weather timeline that overwrites the clock every frame, and the game's pause for it
-        var mode = Unique(SigScriptMode, "weather-timeline mode check");
-        var pause = Unique(SigPause, "weather-timeline pause");
-        if (mode < 0 || pause < 0)
-        { error = "Time of Day: the weather-timeline code was not found in this game build — needs an update for this version."; return false; }
-        var wmGlobal = Rip(mode + ModeGlobalDisp);
-        var offMode = BitConverter.ToInt32(module, mode + ModeModeOff);
-        var offPlayer = BitConverter.ToInt32(module, mode + ModePlayerOff);
-        var offPlayer2 = BitConverter.ToInt32(module, pause + PausePlayerOff);
-        var offAllow = BitConverter.ToInt32(module, pause + PauseAllowOff);
-        if (!_engine.IsInModule(wmGlobal) || offPlayer != offPlayer2 || offMode is <= 0 or > 0x2000 || offPlayer is <= 0 or > 0x2000
-            || offAllow is <= 0 or > 0x2000)
-        {
-            error = $"Time of Day: weather-timeline offsets do not line up (mode 0x{offMode:X}, player 0x{offPlayer:X}/0x{offPlayer2:X}, allow 0x{offAllow:X}) — refusing.";
-            _engine.LogPublic(error);
-            return false;
-        }
+        if (!_timeline.Resolve(out error)) return false;
 
         _global = global; _off1 = off1; _off2 = off2; _off3 = off3;
-        _wmGlobal = wmGlobal; _offMode = offMode; _offPlayer = offPlayer; _offAllow = offAllow;
         _resolved = true;
-        _engine.LogPublic($"TimeOfDay: resolved clock [0x{global:X}] -> +0x{off1:X} -> +0x{off2:X} -> +0x{off3:X}; " +
-                          $"weather [0x{wmGlobal:X}] mode +0x{offMode:X}, timeline +0x{offPlayer:X}, pause-allowed +0x{offAllow:X}");
+        _engine.LogPublic($"TimeOfDay: resolved clock [0x{global:X}] -> +0x{off1:X} -> +0x{off2:X} -> +0x{off3:X}");
         return true;
     }
 
@@ -323,17 +280,6 @@ public sealed class TimeOfDayChanger : IDisposable
             return 0;
         }
         return tod;
-    }
-
-    /// <summary>The weather timeline currently driving the clock, or 0 when none is.</summary>
-    private ulong FindTimeline(ulong wm)
-    {
-        if (!IsPtr(wm)) return 0;
-        if (_engine.ReadInt32Public(wm + (ulong)_offMode) != 1) return 0;
-        var player = _engine.ReadUInt64Public(wm + (ulong)_offPlayer);
-        if (!IsPtr(player)) return 0;
-        if (!IsPtr(_engine.ReadUInt64Public(player + OffTimelineKeys))) return 0;
-        return player;
     }
 
     private static bool IsPtr(ulong v) => v >= 0x10000 && v <= 0x0000_7FFF_FFFF_FFFF;

@@ -19,6 +19,7 @@ public sealed class CheatService : IDisposable
     private readonly SqlExecutor _sql;
     private readonly SeasonChanger _season;
     private readonly TimeOfDayChanger _tod;
+    private readonly ForecastTimeline _forecast;
     private readonly WeatherChanger _weather;
     private readonly XpCaller _xp;
     private readonly RewardCaller _reward;
@@ -38,8 +39,9 @@ public sealed class CheatService : IDisposable
         _log = log;
         _sql = new SqlExecutor(_engine);
         _season = new SeasonChanger(_engine);
-        _tod = new TimeOfDayChanger(_engine);
-        _weather = new WeatherChanger(_engine);
+        _forecast = new ForecastTimeline(_engine);
+        _tod = new TimeOfDayChanger(_engine, _forecast);
+        _weather = new WeatherChanger(_engine, _forecast);
         _xp = new XpCaller(_engine);
         _reward = new RewardCaller(_engine);
         _engine.SetLogCallback(msg => _log.Info(msg));
@@ -60,6 +62,8 @@ public sealed class CheatService : IDisposable
         _log.Info("Trainer closing — restoring game hooks");
         try { _game.StatusChanged -= OnGameStatusChanged; } catch { }
         try { _tod.Disable(out _); } catch { }
+        try { _weather.Release(out _); } catch { }
+        try { _weather.Dispose(); } catch { }
         try { _season.Dispose(); } catch { }
         try { _tod.Dispose(); } catch { }
         try { _engine.Dispose(); } catch (Exception ex) { _log.Error($"Cleanup failed: {ex.Message}"); }
@@ -76,6 +80,7 @@ public sealed class CheatService : IDisposable
             _season.Reset();
             _tod.Reset();
             _weather.Reset();
+            _forecast.Reset();
             try { _engine.Detach(); }
             catch (Exception ex) { LastError = $"Detach on game-exit failed: {ex.Message}"; _log.Error($"Detach failed: {ex.Message}"); }
         }
@@ -134,6 +139,7 @@ public sealed class CheatService : IDisposable
             _season.Reset();
             _tod.Reset();
             _weather.Reset();
+            _forecast.Reset();
         }
         _lastAttachedPid = _game.Pid!.Value;
         _log.Info($"Attached OK — engine ready");
@@ -339,40 +345,38 @@ public sealed class CheatService : IDisposable
         return true;
     }
 
-    // ===== Weather (live intensity control) =====
+    // ===== Weather (game's direct weather-control block, data writes only) =====
 
-    /// <summary>
-    /// Installs the capture hook if needed and reads the current intensities.
-    /// The entity is captured on the game's next frame — reading right after the
-    /// first install may return null; the UI retries.
-    /// </summary>
+    /// <summary>Current live weather intensities, or null when the weather system is not available.</summary>
     public WeatherChanger.WeatherState? ReadWeather()
     {
         if (!EnsureAttached()) return null;
-        if (!_weather.IsResolved && !_engine.EnsureWeatherHook(out var hookErr))
-        {
-            _log.Error($"Weather hook: {hookErr}");
-            return null;
-        }
         return _weather.ReadState();
     }
 
+    public bool IsWeatherHeld => _weather.IsHeld;
+
+    /// <summary>Holds the given intensities (0..1) until released. Pauses the game's forecast while held.</summary>
     public bool SetWeather(float rain, float wetness, float atmosphere, float wind, out string? error)
     {
         error = null;
         if (!EnsureAttached()) { error = "Not attached."; return false; }
-        if (!_weather.IsResolved && !_engine.EnsureWeatherHook(out var hookErr))
-        {
-            error = $"Weather hook: {hookErr}";
-            _log.Error(error);
-            return false;
-        }
         if (!_weather.SetState(rain, wetness, atmosphere, wind, out var setErr))
         {
             error = setErr;
-            _log.Error(error);
+            _log.Error(error ?? "Weather apply failed.");
             return false;
         }
+        LastError = null;
+        return true;
+    }
+
+    /// <summary>Gives weather back to the game's forecast.</summary>
+    public bool ReleaseWeather(out string? error)
+    {
+        error = null;
+        if (!EnsureAttached()) { error = "Not attached."; return false; }
+        if (!_weather.Release(out error)) { _log.Error(error ?? "Weather release failed."); return false; }
         LastError = null;
         return true;
     }
