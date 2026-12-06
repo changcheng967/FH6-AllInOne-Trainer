@@ -12,8 +12,10 @@ Current release: **v8.4.0** — download from [GitHub Releases](../../releases).
 |---|---|
 | SQL cheats (cars, upgrades, prices) | works on all game builds tested |
 | Profile hooks (Credits, Wheelspins, Skill Points, Drift, No Skill Break, Freeze AI, Sell Payout) | works on v403.798 and newer builds per user reports |
-| Season switcher | Steam builds; newer builds pending reports after the v8.4.0 site fix |
-| Weather control | experimental, first release in v8.4.0 |
+| Season switcher | rewritten in v8.7.1 around the game's own ForceVisualSeason path; verified on v440.853 |
+| Weather control | rewritten in v8.7.1 on the game's own direct weather-control block; verified on v440.853 |
+| Time of Day | rewritten in v8.7.1 (pauses the game's forecast timeline, no code hook); verified on v440.853 |
+| Mission Timer | re-targeted in v8.7.1 to the challenge countdown; not yet verified in-game |
 | XP Grant | experimental, first release in v8.4.0 |
 | Instant Rewards (wheelspin wallet write) | v403.798 |
 
@@ -46,8 +48,8 @@ Get the `.zip` from **[GitHub Releases](../../releases)**, extract, and run `FH6
 ### Instant Rewards (Unlocks page)
 - Writes wheelspin / super-wheelspin counts directly into the reward wallet and shows your current counts
 
-### Weather (Unlocks page, experimental)
-- Live **Rain / Wetness / Atmosphere / Wind** intensities (0.0 to 1.0). Press Read to capture the current state, edit, Apply
+### Weather (Unlocks page)
+- Hold **Rain / Road wetness / Clouds / Wind** (0.0 to 1.0) or pick a preset (Clear, Cloudy, Overcast, Rain, Downpour). Values hold until you press **Natural (release)**. While weather is held the game's forecast is paused, so the clock stops too; use Time of Day to pick the hour
 
 ### XP Grant (Unlocks page, experimental)
 - Adds XP through the game's own progression system. First use: earn a little XP in game (any skill or race) so the trainer can find the XP system, then press Grant
@@ -57,7 +59,7 @@ Get the `.zip` from **[GitHub Releases](../../releases)**, extract, and run `FH6
 - **Max All** — max Credits, Wheelspins, Super Wheelspins, Skill Points
 
 ### Season (Unlocks page)
-- Switch Spring / Summer / Autumn / Winter instantly. Click once before loading into the world so the listener is in place, then click again after loading
+- Switch Spring / Summer / Autumn / Winter instantly while driving in free roam (weather, lighting and road surfaces change at once; fast-travel if the scenery still shows the old season). "Natural (revert)" goes back to the schedule, "Hold after fast travel" re-applies your season after track swaps
 
 ### SQL Database (Database page)
 - **Unlock Everything** — all SQL cheats in one click
@@ -73,7 +75,7 @@ Get the `.zip` from **[GitHub Releases](../../releases)**, extract, and run `FH6
 ## Known Limitations
 
 - **Don't switch away from the game while playing offline.** When you alt-tab or minimize FH6 and come back, the game's own PlayFab cloud-save protection may shut it down on purpose. This is built into the game — it happens without the trainer too — and it is not a trainer crash. Keep the game in the foreground while playing.
-- **Experimental hooks are disabled** (Time of Day, Gravity, Teleport, Acceleration, and the rest of the ForzaMods-ported set). They will return one at a time after a validation round. Skill Score Multiplier and Speed Trap Multiplier are permanently disabled — their signatures match too many code sites to hook safely.
+- **Experimental hooks are disabled** (Gravity, Teleport, Acceleration, and the rest of the ForzaMods-ported set). Time of Day and Weather were rewritten in v8.7.1 as plain data writes (no hook) and are verified on v440.853; Mission Timer was re-targeted and still needs in-game confirmation. The rest will return one at a time after a validation round. Skill Score Multiplier and Speed Trap Multiplier are permanently disabled — their signatures match too many code sites to hook safely.
 - **Season and Weather depend on game internals** that move between builds. If a build is not recognized the cheat refuses with a clear message instead of guessing — report the message and your game version if you hit it.
 - **Signature-based cheats** (SQL database AOBs, profile hook signatures) may need updating when Forza Horizon 6 patches.
 - **Offline mode only.** Online play will not work and may result in a ban.
